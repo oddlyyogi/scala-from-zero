@@ -1,0 +1,72 @@
+package shiplog
+
+import scala.io.Source
+import scala.util.Using
+
+def readLines(file: String): List[String] =
+  Using.resource(Source.fromFile(file))(source =>
+    source.getLines().toList)
+
+def percent(part: Int, whole: Int, digits: Int = 1): String =
+  if whole == 0 then "n/a"
+  else s"%.${digits}f%%".format(100.0 * part / whole)
+
+object Heavy:
+  def unapply(e: Event): Option[Double] =
+    if e.weightKg > 10 then Some(e.weightKg) else None
+
+def note(e: Event): String =
+  e match
+    case Event(_, _, Status.Delivered, _, _, city) => s"in $city"
+    case Heavy(kg) => s"heavy parcel, $kg kg"
+    case x if x.status == Status.Returned => "call the customer"
+    case _ => ""
+
+@main def report(file: String): Unit =
+  val events = Feed.forFile(file).read(readLines(file))
+  val ships = Stats.shipments(events)
+  val delivered = ships.count(s => s.status == Status.Delivered)
+  val totalKg = ships.foldLeft(0.0)((total, s) => total + s.weightKg)
+  println(s"ShipLog report for $file")
+  println(s"events: ${events.size}, shipments: ${ships.size}")
+  val rate = percent(delivered, ships.size, digits = 0)
+  println(s"delivered: $delivered of ${ships.size} ($rate)")
+  println(f"total weight: $totalKg%.2f kg")
+  for (ship, i) <- ships.zipWithIndex do
+    val check = Moves.describe(Moves.check(ship.events))
+    val bar = f"${ship.progress}%-6s"
+    val line = s"  ${i + 1}. ${ship.id}  $bar ${ship.status.label} ($check)"
+    println(s"$line  ${note(ship.now)}")
+  println(s"still open: ${ships.count(_.isOpen)}")
+  println("weight by carrier:")
+  for (carrier, kg) <- Stats.weightByCarrier(ships).toList.sorted do
+    println(f"  $carrier%-6s $kg%6.2f kg")
+  println("shipments by status:")
+  for (status, n) <- Stats.countByStatus(ships).toList.sortBy(_._1.ordinal)
+  do
+    println(s"  $status: $n")
+  val perDay = Stats.deliveriesPerDay(events)
+  println("deliveries per day:")
+  for d <- 2 to 6 do
+    val day = f"2026-11-$d%02d"
+    println(s"  $day ${"*" * perDay.getOrElse(day, 0)}")
+  println("most common moves:")
+  for (move, n) <- Stats.moves(ships).take(3) do
+    println(s"  $move  x$n")
+  val carriers = ships.map(_.carrier).distinct.sorted
+  println(s"carriers: ${carriers.mkString(", ")}")
+  val cities = ships.map(_.now.city).distinct.sorted
+  println(s"cities: ${cities.mkString(" / ")}")
+  val (open, closed) = ships.partition(_.isOpen)
+  println(s"open: ${open.size}, closed: ${closed.size}")
+  val heaviest = ships.maxBy(_.weightKg)
+  println(s"heaviest: ${heaviest.id} (${heaviest.weightKg} kg)")
+  println(s"any over 10 kg: ${ships.exists(_.weightKg > 10)}")
+  println(s"all weighed: ${ships.forall(_.weightKg > 0)}")
+  val openIds = for ship <- ships if ship.isOpen yield ship.id
+  println(s"open shipments: ${openIds.mkString(", ")}")
+  val pairs =
+    for c <- carriers; s <- ships if s.isOpen && s.carrier == c
+    yield s"$c: ${s.id}"
+  println(s"open by carrier: ${pairs.mkString(", ")}")
+end report

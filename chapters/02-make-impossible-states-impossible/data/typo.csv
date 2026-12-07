@@ -1,0 +1,3 @@
+shipment,carrier,status,time,weight_kg,city
+SL-3001,DPD,CREATED,2026-11-03T09:00Z,2.0,Oslo
+SL-3001,DPD,DELIVRED,2026-11-04T09:00Z,2.0,Oslo
